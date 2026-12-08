@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   addSavedQuery,
@@ -7,6 +7,7 @@ import {
   SavedQuery,
 } from "./savedQueries";
 import {
+  mockChromeStorage,
   mockStorageUtils,
   resetChromeStorageMock,
   setupChromeStorageMock,
@@ -38,6 +39,25 @@ describe("savedQueries", () => {
   });
 
   describe("addSavedQuery", () => {
+    it("does not overwrite existing queries when the read fails", async () => {
+      const existingQueries: SavedQuery[] = [
+        { id: "1", query: "react", createdAt: 1000 },
+      ];
+      mockStorageUtils.setItem(
+        "eternal-history-saved-queries",
+        existingQueries,
+      );
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      mockChromeStorage.local.get.mockRejectedValueOnce(new Error("io error"));
+
+      await expect(addSavedQuery("typescript")).rejects.toThrow("io error");
+
+      expect(await getSavedQueries()).toEqual(existingQueries);
+      consoleError.mockRestore();
+    });
+
     it("should add a new query to empty storage", async () => {
       await addSavedQuery("react");
 

@@ -74,6 +74,11 @@ const mockChromeRuntime = {
       get: async () => ({ savedQueries: [] }),
       set: async () => {},
     },
+    // 検索時に getSettings() が読む。空 = DEFAULT_SETTINGS が使われる。
+    sync: {
+      get: async () => ({}),
+      set: async () => {},
+    },
   },
 };
 

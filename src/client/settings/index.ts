@@ -19,9 +19,9 @@ export const getThemeFromLocalStorage = (): ThemeColor | null => {
 };
 
 /**
- * Save theme to localStorage (internal function)
+ * Cache theme in localStorage for synchronous access on page load
  */
-const saveThemeToLocalStorage = (theme: ThemeColor): void => {
+export const saveThemeToLocalStorage = (theme: ThemeColor): void => {
   localStorage.setItem(THEME_STORAGE_KEY, theme);
 };
 

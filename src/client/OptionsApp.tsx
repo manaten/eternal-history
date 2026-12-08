@@ -22,6 +22,8 @@ function OptionsApp() {
 
   const handleReset = useCallback(async () => {
     const defaults = await resetSettings();
+    // フォームの reset() はテーマ radio の onChange を発火しないため、ここで反映する。
+    applyTheme(defaults.theme);
     setInitialSettings(defaults);
     return defaults;
   }, []);

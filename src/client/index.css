@@ -1,4 +1,9 @@
-@import "tailwindcss";
+/*
+ * クラス検出の起点をこの CSS のあるディレクトリ (src/client) に固定する。
+ * 未指定だと Vite の root が起点になり、拡張ビルド (root=src/client) と
+ * Storybook (root=リポジトリ直下) で生成される CSS が食い違う。
+ */
+@import "tailwindcss" source(".");
 
 @theme {
   /* Default theme colors (emerald) */

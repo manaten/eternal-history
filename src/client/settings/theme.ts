@@ -1,4 +1,8 @@
-import { getSettings, getThemeFromLocalStorage, saveSettings } from ".";
+import {
+  getSettings,
+  getThemeFromLocalStorage,
+  saveThemeToLocalStorage,
+} from ".";
 import { ThemeColor } from "./types";
 
 /**
@@ -10,20 +14,21 @@ export const applyTheme = (theme: ThemeColor): void => {
 
 /**
  * Initialize theme on page load
- * - First, try to load from localStorage (synchronous, no flicker)
- * - If not found, load from chrome.storage.sync and cache to localStorage
+ * - First, apply the theme cached in localStorage (synchronous, no flicker)
+ * - Then load the authoritative theme from chrome.storage.sync. If it differs
+ *   (e.g. changed on another synced device), apply it and refresh the cache.
  */
 export const initializeTheme = (): void => {
-  // Try synchronous load from localStorage
   const cachedTheme = getThemeFromLocalStorage();
-
   if (cachedTheme) {
     applyTheme(cachedTheme);
-  } else {
-    // Fallback to async load from chrome.storage.sync
-    getSettings().then((settings) => {
-      applyTheme(settings.theme);
-      saveSettings(settings);
-    });
   }
+
+  getSettings()
+    .then((settings) => {
+      if (settings.theme === cachedTheme) return;
+      applyTheme(settings.theme);
+      saveThemeToLocalStorage(settings.theme);
+    })
+    .catch((e) => console.error("Failed to load theme from settings:", e));
 };

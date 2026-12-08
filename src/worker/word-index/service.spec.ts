@@ -82,6 +82,49 @@ describe("createWordIndexService", () => {
     expect(deps.saveCache).toHaveBeenCalledWith(built, expect.any(Number));
   });
 
+  it("進行中ビルド中の rebuild は相乗りせず、完了後のソースで再構築する (削除の反映)", async () => {
+    const deps = makeDeps();
+    // eslint-disable-next-line functional/no-let
+    let releaseFirst: (texts: readonly string[]) => void = () => {};
+    deps.getSourceTexts
+      .mockImplementationOnce(
+        () =>
+          new Promise<readonly string[]>((resolve) => {
+            releaseFirst = resolve;
+          }),
+      )
+      .mockResolvedValue(["GitLab"]);
+    const service = createWordIndexService(deps);
+
+    // 削除前のソースを読んでいる最中のビルド
+    const first = service.rebuild();
+    // 削除直後の明示 rebuild (2 回連続しても 1 回に集約される)
+    const second = service.rebuild();
+    const third = service.rebuild();
+    releaseFirst(["SecretProject Roadmap"]);
+
+    expect((await first).wordCounts.has("SecretProject")).toBe(true);
+    const after = await second;
+    expect(after.wordCounts.has("SecretProject")).toBe(false);
+    expect(await third).toBe(after);
+    expect(deps.getSourceTexts).toHaveBeenCalledTimes(2);
+    expect(await service.suggest("secret", 10)).toEqual([]);
+  });
+
+  it("進行中ビルドが失敗しても後続の rebuild は再構築する", async () => {
+    const deps = makeDeps();
+    deps.getSourceTexts
+      .mockRejectedValueOnce(new Error("transient"))
+      .mockResolvedValue(["GitHub"]);
+    const service = createWordIndexService(deps);
+
+    const first = service.rebuild();
+    const second = service.rebuild();
+
+    await expect(first).rejects.toThrow("transient");
+    expect((await second).wordCounts.has("GitHub")).toBe(true);
+  });
+
   it("notifyStale: index 未構築・キャッシュ無しなら初回ビルドが走る", async () => {
     const deps = makeDeps();
     const service = createWordIndexService(deps);

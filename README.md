@@ -70,19 +70,13 @@ Eternal History solves these problems by:
 
 ## 🔧 Development
 
-1. **Start development mode**
-
-   ```bash
-   npm run dev
-   ```
-
-2. **Run Storybook** (for component development)
+1. **Run Storybook** (for component development)
 
    ```bash
    npm run storybook
    ```
 
-3. **Run tests**
+2. **Run tests**
    ```bash
    npm test
    ```
@@ -91,7 +85,6 @@ Eternal History solves these problems by:
 
 ```bash
 # Development
-npm run dev          # Watch mode build
 npm run storybook    # Component development
 
 # Building

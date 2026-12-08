@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Root } from "./history/components/Root";
 import {
@@ -49,7 +49,13 @@ function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [truncatedAt, setTruncatedAt] = useState<number | undefined>(undefined);
 
+  // 検索の世代番号。古い検索の結果が新しい検索の結果を上書きしないようにする。
+  const latestSearchId = useRef(0);
+
   const getHistory = useCallback(async (query = "") => {
+    // eslint-disable-next-line functional/immutable-data -- ref の更新は React の想定用途
+    const searchId = ++latestSearchId.current;
+    const isLatest = () => searchId === latestSearchId.current;
     const trimmedQuery = query.trim();
     setIsLoading(true);
     setCurrentSearchQuery(trimmedQuery);
@@ -63,6 +69,7 @@ function App() {
             limit: MAX_SEARCH_RESULTS,
           })
         : await bookmarkHistoryStore.getRecent(3);
+      if (!isLatest()) return;
       setHistory(results);
       setTruncatedAt(
         trimmedQuery !== "" && results.length === MAX_SEARCH_RESULTS
@@ -72,7 +79,7 @@ function App() {
     } catch (error) {
       console.error("Failed to get history:", error);
     } finally {
-      setIsLoading(false);
+      if (isLatest()) setIsLoading(false);
     }
   }, []);
 

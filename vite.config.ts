@@ -1,13 +1,21 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import svgr from "vite-plugin-svgr";
+
+/** この config ファイルからの相対パスを絶対パスにする。 */
+const fromConfigDir = (path: string) =>
+  fileURLToPath(new URL(path, import.meta.url));
 
 export default defineConfig({
   // root は client (UI の html/css/tsx が住む場所)。worker のエントリは
   // rollupOptions.input で root 外から直接指定する。
-  root: "./src/client",
-  publicDir: "../../public",
+  root: fromConfigDir("./src/client"),
+  // publicDir / outDir は root 相対で解決されるが、Storybook (builder-vite) は
+  // この config を読み込みつつ root だけをプロジェクトルートに差し替えるため、
+  // 相対パスだとリポジトリ外を指してしまう。絶対パスで固定する。
+  publicDir: fromConfigDir("./public"),
 
   plugins: [react(), tailwindcss(), svgr()],
 
@@ -19,14 +27,14 @@ export default defineConfig({
   },
 
   build: {
-    outDir: "../../dist",
+    outDir: fromConfigDir("./dist"),
     emptyOutDir: true,
 
     rollupOptions: {
       input: {
-        main: "./src/client/index.html",
-        options: "./src/client/options.html",
-        background: "./src/worker/index.ts",
+        main: fromConfigDir("./src/client/index.html"),
+        options: fromConfigDir("./src/client/options.html"),
+        background: fromConfigDir("./src/worker/index.ts"),
       },
       output: {
         entryFileNames: (chunk) => {

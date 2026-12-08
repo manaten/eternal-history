@@ -17,9 +17,14 @@ import {
  *   共に保存されるので、SW の kill/wake をまたいでも「ビルドは最大 30 分に 1 回」が
  *   成立する (MV3 では setTimeout が生き残らないためタイマー方式は使えない)。
  *
- * - ビルド中に来た再構築要求は無視してよい: 進行中ビルドが終われば builtAt は
- *   新しくなり、取りこぼした直近の訪問も次の 30 分後の再構築で拾われる。サジェスト
- *   用途では数十分の遅延は許容範囲なので、キューイングはしない。
+ * - 鮮度起因の再構築 (stale 判定・初回ビルド) は進行中ビルドに相乗りする: 進行中
+ *   ビルドが終われば builtAt は新しくなり、取りこぼした直近の訪問も次の 30 分後の
+ *   再構築で拾われる。サジェスト用途では数十分の遅延は許容範囲。
+ *
+ * - 明示的な {@link WordIndexService.rebuild} (削除後・DebugTools) は「呼んだ時点より
+ *   後のスナップショット」を保証する: 進行中ビルドは削除前のブックマークを読んでいる
+ *   可能性があるため、相乗りせず、進行中ビルドの完了後にもう 1 回だけ再構築する
+ *   (連続要求はその 1 回に集約)。
  *
  * - 永続キャッシュはビルド成功ごとに丸ごと置き換え保存する。SW wake 後の初回
  *   サジェストはキャッシュロードだけで返せる (ブックマーク全件走査を待たない)。
@@ -40,7 +45,10 @@ export interface WordIndexServiceDeps {
 export interface WordIndexService {
   /** クエリに対するサジェスト候補を返す。 */
   suggest: (query: string, limit: number) => Promise<readonly string[]>;
-  /** 鮮度を無視して即時にフル再構築する (DebugTools 用)。 */
+  /**
+   * 鮮度を無視してフル再構築する (履歴削除後・DebugTools 用)。
+   * 返る index は呼び出し時点より後に読んだソースから作られたことを保証する。
+   */
   rebuild: () => Promise<WordIndex>;
   /** 履歴更新の通知。index が古ければ裏で再構築する。 */
   notifyStale: () => void;
@@ -55,6 +63,8 @@ export function createWordIndexService(
   let builtAt = 0;
   // eslint-disable-next-line functional/no-let
   let inFlightBuild: Promise<WordIndex> | null = null;
+  // eslint-disable-next-line functional/no-let
+  let queuedRebuild: Promise<WordIndex> | null = null;
 
   async function build(): Promise<WordIndex> {
     const t0 = performance.now();
@@ -72,12 +82,26 @@ export function createWordIndexService(
     return built;
   }
 
-  function rebuild(): Promise<WordIndex> {
-    // 同時呼び出しは進行中の 1 ビルドに相乗りさせる。完了したらクリアして次回再構築可能に。
+  /** 進行中ビルドがあれば相乗りし、無ければ開始する (鮮度起因の再構築用)。 */
+  function joinOrStartBuild(): Promise<WordIndex> {
+    // 完了したらクリアして次回再構築可能に。
     inFlightBuild ??= build().finally(() => {
       inFlightBuild = null;
     });
     return inFlightBuild;
+  }
+
+  function rebuild(): Promise<WordIndex> {
+    if (!inFlightBuild) return joinOrStartBuild();
+    // 進行中ビルドは呼び出し前のソースを読んでいるかもしれないので相乗りしない。
+    // 完了 (成否問わず) を待ってからもう 1 回だけビルドする。連続要求はここに集約。
+    queuedRebuild ??= inFlightBuild
+      .catch(() => undefined)
+      .then(() => {
+        queuedRebuild = null;
+        return joinOrStartBuild();
+      });
+    return queuedRebuild;
   }
 
   function revalidateIfStale(): void {
@@ -85,7 +109,9 @@ export function createWordIndexService(
     // age < 0 は builtAt が未来 = 時計の巻き戻しやキャッシュ破損。放置すると永久に
     // fresh 扱いで再構築されないため、信頼せず再構築する (成功すれば builtAt が直る)。
     if (age >= STALE_AFTER_MS || age < 0) {
-      rebuild().catch((e) => console.error("Stale revalidation failed:", e));
+      joinOrStartBuild().catch((e) =>
+        console.error("Stale revalidation failed:", e),
+      );
     }
   }
 
@@ -108,7 +134,7 @@ export function createWordIndexService(
       revalidateIfStale();
       return cached.index;
     }
-    return rebuild();
+    return joinOrStartBuild();
   }
 
   return {

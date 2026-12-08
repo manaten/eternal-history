@@ -1,7 +1,9 @@
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
+import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import svgr from "vite-plugin-svgr";
 import { defineConfig } from "vitest/config";
 
 const dirname =
@@ -25,6 +27,10 @@ export default defineConfig({
       {
         extends: true,
         plugins: [
+          // vitest.config.ts があると vite.config.ts は読まれないため、
+          // コンポーネントが依存する Vite プラグイン (`*.svg?react` 等) をここでも有効化する。
+          svgr(),
+          tailwindcss(),
           // The plugin will run tests for the stories defined in your Storybook config
           // See options at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon#storybooktest
           storybookTest({

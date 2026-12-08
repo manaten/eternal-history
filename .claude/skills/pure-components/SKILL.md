@@ -18,9 +18,9 @@ description: Keep React components in this project pure — side effects must be
 コンポーネントディレクトリ配下のファイルで副作用を直接 import / 呼び出してはいけない:
 
 ```ts
-// ❌ NG
+// ❌ NG (src/client/<domain>/components/<Name>/index.tsx から)
 import { bookmarkHistoryStore } from "../../../../common/history/store";
-import { requestSuggestions } from "../../word-index";
+import { requestSuggestions } from "../../../word-index";
 chrome.runtime.sendMessage(...)
 chrome.storage.local.get(...)
 chrome.bookmarks.search(...)

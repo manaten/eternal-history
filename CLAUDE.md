@@ -6,7 +6,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Development
 
-- `npm run dev` - Start development build with watch mode
 - `npm run storybook` - Start Storybook for component development on port 6006
 - `npm run preview` - Preview production build
 
@@ -53,7 +52,8 @@ actually starts importing it.
   onMessage handler
 
 **`client/`** — New Tab & Options UI. Domain-colocated: each domain dir
-owns its logic AND its components.
+owns its logic AND its components (Storybook stories colocated with
+components).
 
 - `index.html` / `options.html` / `index.css` - page shells (vite root is
   `src/client`)
@@ -66,7 +66,7 @@ owns its logic AND its components.
   `theme.ts`, `types.ts`
 - `word-index/` - RPC stub asking the worker for suggestions
 - `ui/` - generic presentational components (Button, Dropdown, …)
-- `i18n/` - locale strings (Storybook stories colocated with components)
+- `i18n/` - locale strings
 
 **`common/`** — code both contexts import
 

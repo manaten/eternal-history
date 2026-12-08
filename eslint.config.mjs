@@ -167,7 +167,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ["**/worker/**"],
+              group: ["**/worker", "**/worker/**"],
               message:
                 "client から worker のコードは import できません。共有するなら common へ、実行時のやりとりは messages.ts の RPC で。",
             },
@@ -184,7 +184,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ["**/client/**"],
+              group: ["**/client", "**/client/**"],
               message:
                 "worker から client のコードは import できません。共有するなら common へ。",
             },
@@ -201,7 +201,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ["**/worker/**", "**/client/**"],
+              group: ["**/worker", "**/worker/**", "**/client", "**/client/**"],
               message:
                 "common は worker/client に依存できません。依存方向は worker/client → common の一方向のみ。",
             },
