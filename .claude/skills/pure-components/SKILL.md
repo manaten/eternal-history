@@ -19,7 +19,7 @@ description: Keep React components in this project pure — side effects must be
 
 ```ts
 // ❌ NG (src/client/<domain>/components/<Name>/index.tsx から)
-import { bookmarkHistoryStore } from "../../../../common/history/store";
+import { bookmarkHistoryStore } from "../../../../common/history/store/bookmark";
 import { requestSuggestions } from "../../../word-index";
 chrome.runtime.sendMessage(...)
 chrome.storage.local.get(...)

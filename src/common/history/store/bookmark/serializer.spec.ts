@@ -4,8 +4,8 @@ import {
   serializeHistoryItemToBookmark,
   deserializeBookmarkToHistoryItem,
 } from "./serializer";
-import { setupChromeBookmarksMock } from "../../chrome/__mocks__/chrome_bookmarks.mock";
-import { HistoryItem } from "../domain/types";
+import { setupChromeBookmarksMock } from "../../../chrome/__mocks__/chrome_bookmarks.mock";
+import { HistoryItem } from "../../domain/types";
 
 describe("bookmark-serializer", () => {
   beforeEach(() => {

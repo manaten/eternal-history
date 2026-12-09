@@ -10,9 +10,10 @@ import {
 import { t } from "./i18n";
 import { getSettings } from "./settings";
 import { requestRebuildIndex, requestSuggestions } from "./word-index";
+import { deleteUrlFromBrowserHistory } from "../common/chrome/chrome-history";
 import { searchHistories } from "../common/history/domain/searchHistories";
 import { HistoryItem } from "../common/history/domain/types";
-import { bookmarkHistoryStore } from "../common/history/store";
+import { bookmarkHistoryStore } from "../common/history/store/bookmark";
 
 const SESSION_STORAGE_KEY = "eternal-history-search-query";
 
@@ -62,7 +63,6 @@ function App() {
     saveInitialQuery(trimmedQuery);
 
     try {
-      await bookmarkHistoryStore.initialize();
       const results: HistoryItem[] = trimmedQuery
         ? await searchHistories(bookmarkHistoryStore, trimmedQuery, {
             ...(await getSettings()).search,
@@ -89,7 +89,9 @@ function App() {
         title: item.title || item.url,
       });
       if (confirm(message)) {
-        await bookmarkHistoryStore.delete(item);
+        await bookmarkHistoryStore.deleteByUrl(item.url);
+        // Chrome 標準履歴からも消して「完全に忘れる」。残すと次回の取り込みで復活する。
+        await deleteUrlFromBrowserHistory(item.url);
         setHistory((prev) => prev.filter((h) => h.url !== item.url));
         // 削除したタイトル由来の単語がサジェスト (永続キャッシュ含む) に
         // 残り続けないよう、インデックスを再構築する。失敗しても削除自体は

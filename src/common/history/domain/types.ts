@@ -26,52 +26,45 @@ export interface SearchOptions extends GroupingOptions {
 /**
  * 履歴アイテムの永続化を抽象化するポート。
  *
- * このインターフェースは「履歴をどう保存するか」の実装詳細から独立した
- * ドメイン契約を表します。実装 (アダプタ) は infra/ 配下に置かれます。
+ * 「履歴をどう保存するか」から独立した契約で、実装は
+ * `common/history/store/` 配下に置く (Chrome bookmarks / IndexedDB / in-memory)。
+ * すべての実装は `store/contract.ts` の契約テストを満たすこと。
  *
- * - 保存先の例: Chrome bookmarks, IndexedDB, テスト用の in-memory ストア
- * - 検索の一次フィルタは `searchCandidates` で実装側に委譲し、
- *   ドメイン側ではそれをさらに絞り込む形で純粋ロジックを構成します。
+ * 共通の約束事:
+ * - 初期化は各実装が内部で遅延して行う。呼び出し側が初期化を意識する必要はない。
+ * - エントリは「URL」と「`lastVisitTime` をローカル時刻の 1 時間単位に切り捨てた値」の
+ *   組で一意になる (`store/entry-key.ts`)。同じ URL でも訪問した時間帯が違えば別エントリ。
+ * - `id` は実装ごとの識別子で、実装をまたいで同じ値になるとは限らない。
+ * - 保存先以外 (Chrome 標準履歴など) への副作用は持たない。必要なら呼び出し側で行う。
  */
 export interface HistoryStore {
   /**
-   * 永続化層を初期化する。他のすべてのメソッドを呼ぶ前に必ず実行する必要がある。
-   * 冪等で、複数回呼んでも安全。
-   */
-  initialize(): Promise<void>;
-
-  /**
-   * 履歴アイテムを永続化する。同一 URL の既存エントリがある場合は内容を更新する。
-   * @throws 初期化前に呼ぶと `"Storage not initialized"`
+   * 履歴アイテムを保存する。同じキーの既存エントリがあれば、後から渡した内容で置き換える。
    */
   insert(items: HistoryItem[]): Promise<void>;
 
   /**
-   * 履歴アイテムを削除する。
-   * アダプタの裁量で、自前ストアからの削除に加えてブラウザ標準履歴 (Chrome の場合は
-   * `chrome.history`) への連動削除を行うことがある。
-   * @throws 初期化前に呼ぶと `"Storage not initialized"`
+   * 指定した URL のエントリを、訪問した時間帯にかかわらずすべて削除する。
+   * 該当がなければ何もしない。
    */
-  delete(item: HistoryItem): Promise<void>;
+  deleteByUrl(url: string): Promise<void>;
 
   /**
-   * 直近 `days` 日分の履歴を `lastVisitTime` 降順で返す。
-   * 初期化前に呼ばれた場合は空配列を返す。
+   * 直近 `days` 日分 (今日を含むローカル暦日。`days = 3` なら今日・昨日・一昨日) の
+   * エントリを `lastVisitTime` 降順で返す。
    */
   getRecent(days: number): Promise<HistoryItem[]>;
 
   /**
-   * 全履歴を返す。WordIndex の (再) 構築に使う。
+   * 全エントリを返す (順序は不定)。WordIndex の (再) 構築や移行に使う。
    * 件数オーダー 10 万を想定しており、決して軽い処理ではない。
-   * @throws 初期化前に呼ぶと `"Storage not initialized"`
    */
   getAll(): Promise<HistoryItem[]>;
 
   /**
-   * 一次検索: 実装側の高速インデックス (例: chrome.bookmarks.search) を
-   * 利用して、与えられたタームを含む可能性のある候補を返す。
+   * 一次検索: タイトルか URL に `term` を含む (大文字小文字を区別しない) エントリを
+   * **漏れなく**返す。それ以外のエントリが混ざってもよい (実装の索引の都合を許容する)。
    * 厳密なフィルタリング・グルーピング・並び替えは呼び出し側 (`searchHistories`) の責務。
-   * 初期化前に呼ばれた場合は空配列を返す。
    */
   searchCandidates(term: string): Promise<HistoryItem[]>;
 }

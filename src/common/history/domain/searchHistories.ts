@@ -50,9 +50,8 @@ if (import.meta.vitest) {
   });
 
   const makeFakeStore = (items: HistoryItem[]): HistoryStore => ({
-    initialize: async () => {},
     insert: async () => {},
-    delete: async () => {},
+    deleteByUrl: async () => {},
     getRecent: async () => [],
     getAll: async () => items,
     searchCandidates: async (term) =>

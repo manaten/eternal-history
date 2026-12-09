@@ -9,9 +9,9 @@
  * {@link buildWordIndex} でゼロから再構築する設計。
  *
  * MV3 service worker のメモリ上に保持しつつ、ビルド成功ごとに
- * chrome.storage.local へ丸ごと置き換えで永続化する (`infra/word-index-cache`)。
+ * chrome.storage.local へ丸ごと置き換えで永続化する (`worker/word-index/cache.ts`)。
  * SW kill 後の次の wake ではまずキャッシュをロードし、キャッシュが無い・読めない
- * 場合のみ `bookmarkHistoryStore.getAll()` からフル再構築する。
+ * 場合のみ `HistoryStore.getAll()` からフル再構築する。
  */
 export interface WordIndex {
   wordCounts: Map<string, number>;

@@ -18,7 +18,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - `npm test` - Run test suite with Vitest
 - `npm run test -- --watch` - Run tests in watch mode
-- `npm run test -- src/common/history/store/index.spec.ts` - Run specific test file
+- `npm run test -- src/common/history/store/bookmark/index.spec.ts` - Run specific test file
 
 ### Code Quality
 
@@ -71,9 +71,16 @@ components).
 **`common/`** — code both contexts import
 
 - `history/domain/` - HistoryItem type, search/filter/group (pure)
-- `history/store/` - bookmark persistence: hierarchical folders
-  `Eternal History/YYYY/MM/DD/HH/`, metadata serialized into bookmark
-  titles with 💾 separator (`"Title 💾{"v":1,"t":timestamp,"vc":visitCount}"`)
+- `history/domain/types.ts` also defines the `HistoryStore` port
+  (storage-agnostic; see its doc for the contract)
+- `history/store/` - `HistoryStore` implementations. Every implementation
+  must pass the shared contract suite `store/contract.ts`; entries are keyed
+  by URL + visit hour (`store/entry-key.ts`)
+  - `bookmark/` - current persistence: hierarchical folders
+    `Eternal History/YYYY/MM/DD/HH/`, metadata serialized into bookmark
+    titles with 💾 separator (`"Title 💾{"v":1,"t":timestamp,"vc":visitCount}"`).
+    Being migrated away to IndexedDB (see `docs/refactoring-plan.md`)
+  - `memory/` - in-memory reference implementation for tests/stories
 - `word-index/` - pure word index build/lookup (worker builds it,
   client DebugTools uses it for analysis)
 - `chrome/` - thin chrome API wrappers (direct `chrome.bookmarks`/`chrome.history`
@@ -83,7 +90,7 @@ components).
 ### Data Flow
 
 1. User visits page → `chrome.history.onVisited` triggers in the worker
-2. Worker converts to HistoryItem and inserts via `common/history/store`
+2. Worker converts to HistoryItem and inserts via the `HistoryStore` (currently `common/history/store/bookmark`)
 3. Store creates hierarchical folders based on timestamp
 4. HistoryItem serialized with metadata and stored as bookmark
 5. New Tab interface (client) searches the store directly via chrome.bookmarks
@@ -92,7 +99,8 @@ components).
 
 ### Important Patterns
 
-- All storage operations require `initializeStorage()` first
+- Stores initialize lazily; callers never call an init method
+- `HistoryStore` touches only its own storage: deleting from Chrome's own history (`chrome.history.deleteUrl`) is the caller's job
 - Bookmark metadata uses version field (`v`) for future compatibility
 - Search performs progressive filtering (first term via Chrome API, rest via client-side filtering)
 - Folder structure enables efficient date-based queries

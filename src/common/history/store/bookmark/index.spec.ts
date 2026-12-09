@@ -18,9 +18,10 @@ import {
   resetChromeBookmarksMock,
   mockBookmarkUtils,
   mockChromeHistory,
-} from "../../chrome/__mocks__/chrome_bookmarks.mock";
-import { searchHistories } from "../domain/searchHistories";
-import { HistoryItem } from "../domain/types";
+} from "../../../chrome/__mocks__/chrome_bookmarks.mock";
+import { searchHistories } from "../../domain/searchHistories";
+import { HistoryItem } from "../../domain/types";
+import { describeHistoryStoreContract } from "../contract";
 
 const insertHistories = (...items: HistoryItem[]) =>
   bookmarkHistoryStore.insert(items);
@@ -30,6 +31,7 @@ describe("bookmarkHistoryStore", () => {
   beforeEach(() => {
     setupChromeBookmarksMock();
     resetChromeBookmarksMock();
+    resetStorageForTesting();
     vi.useFakeTimers();
     // Set a fixed date for all tests
     vi.setSystemTime(new Date(2024, 0, 15, 23, 46, 40)); // 2024-01-15 23:46:40
@@ -46,10 +48,10 @@ describe("bookmarkHistoryStore", () => {
     vi.useRealTimers();
   });
 
-  describe("initialize", () => {
-    it("should create root folder when it doesn't exist", async () => {
+  describe("root folder (lazy initialization)", () => {
+    it("creates the root folder on first access", async () => {
       expect(mockBookmarkUtils.getAllMockBookmarks()).toEqual([]);
-      await bookmarkHistoryStore.initialize();
+      await bookmarkHistoryStore.getAll();
       expect(mockBookmarkUtils.getAllMockBookmarks()).toEqual([
         expect.objectContaining({
           title: ROOT_FOLDER_NAME,
@@ -59,48 +61,39 @@ describe("bookmarkHistoryStore", () => {
       ]);
     });
 
-    it("should use existing root folder when it exists", async () => {
+    it("uses the existing root folder when it exists", async () => {
       mockBookmarkUtils.addMockBookmark({
         id: "existing-root",
         title: ROOT_FOLDER_NAME,
       });
 
-      const bookmarksBeforeInit = mockBookmarkUtils.getAllMockBookmarks();
-      await bookmarkHistoryStore.initialize();
-      const bookmarksAfterInit = mockBookmarkUtils.getAllMockBookmarks();
+      const bookmarksBefore = mockBookmarkUtils.getAllMockBookmarks();
+      await bookmarkHistoryStore.getAll();
+      const bookmarksAfter = mockBookmarkUtils.getAllMockBookmarks();
 
-      expect(bookmarksAfterInit).toEqual(bookmarksBeforeInit);
-      expect(bookmarksAfterInit).toHaveLength(1);
-      expect(bookmarksAfterInit[0]).toMatchObject({
+      expect(bookmarksAfter).toEqual(bookmarksBefore);
+      expect(bookmarksAfter).toHaveLength(1);
+      expect(bookmarksAfter[0]).toMatchObject({
         id: "existing-root",
         title: ROOT_FOLDER_NAME,
       });
     });
+
+    it("resolves the root folder only once for concurrent calls", async () => {
+      await Promise.all([
+        bookmarkHistoryStore.getAll(),
+        bookmarkHistoryStore.getRecent(1),
+        bookmarkHistoryStore.searchCandidates("x"),
+      ]);
+      expect(
+        mockBookmarkUtils
+          .getAllMockBookmarks()
+          .filter((b) => b.title === ROOT_FOLDER_NAME),
+      ).toHaveLength(1);
+    });
   });
 
   describe("insert", () => {
-    beforeEach(async () => {
-      resetStorageForTesting();
-      await bookmarkHistoryStore.initialize();
-    });
-
-    it("should throw error when storage is not initialized", async () => {
-      resetStorageForTesting();
-
-      const historyItem: HistoryItem = {
-        id: "1",
-        url: "https://example.com",
-        title: "Example",
-        visitCount: 1,
-        lastVisitTime: new Date(2024, 0, 15, 10, 30, 0).getTime(),
-        domain: "example.com",
-      };
-
-      await expect(insertHistories(historyItem)).rejects.toThrow(
-        "Storage not initialized",
-      );
-    });
-
     it("should create folder hierarchy and insert bookmark", async () => {
       const historyItem: HistoryItem = {
         id: "1",
@@ -269,10 +262,6 @@ describe("bookmarkHistoryStore", () => {
   });
 
   describe("searchHistories (integration via store)", () => {
-    beforeEach(async () => {
-      await bookmarkHistoryStore.initialize();
-    });
-
     it("should return empty array for empty query", async () => {
       const result = await searchHistories(bookmarkHistoryStore, "   ");
       expect(result).toEqual([]);
@@ -1048,10 +1037,6 @@ describe("bookmarkHistoryStore", () => {
   });
 
   describe("getRecent", () => {
-    beforeEach(async () => {
-      await bookmarkHistoryStore.initialize();
-    });
-
     it("should get recent histories for default 3 days", async () => {
       const today = new Date(2024, 0, 15, 23, 46, 40).getTime();
       const yesterday = today - 24 * 60 * 60 * 1000;
@@ -1172,13 +1157,8 @@ describe("bookmarkHistoryStore", () => {
     });
   });
 
-  describe("delete", () => {
-    beforeEach(async () => {
-      resetStorageForTesting();
-      await bookmarkHistoryStore.initialize();
-    });
-
-    it("removes the bookmark under root and mirrors deletion to chrome.history", async () => {
+  describe("deleteByUrl", () => {
+    it("removes the bookmark under root and does not touch chrome.history", async () => {
       const item: HistoryItem = {
         id: "1",
         url: "https://example.com",
@@ -1190,25 +1170,21 @@ describe("bookmarkHistoryStore", () => {
       await insertHistories(item);
 
       const beforeCount = mockBookmarkUtils.getAllMockBookmarks().length;
-      const target = mockBookmarkUtils
-        .getAllMockBookmarks()
-        .find((b) => b.url === item.url);
-      expect(target).toBeDefined();
+      expect(
+        mockBookmarkUtils.getAllMockBookmarks().find((b) => b.url === item.url),
+      ).toBeDefined();
 
-      await bookmarkHistoryStore.delete(item);
+      await bookmarkHistoryStore.deleteByUrl(item.url);
 
       const afterBookmarks = mockBookmarkUtils.getAllMockBookmarks();
       expect(afterBookmarks).toHaveLength(beforeCount - 1);
       expect(afterBookmarks.find((b) => b.url === item.url)).toBeUndefined();
 
-      expect(mockChromeHistory.deleteUrl).toHaveBeenCalledTimes(1);
-      expect(mockChromeHistory.deleteUrl).toHaveBeenCalledWith({
-        url: item.url,
-      });
+      // Chrome 標準履歴の削除は呼び出し側の責務
+      expect(mockChromeHistory.deleteUrl).not.toHaveBeenCalled();
     });
 
-    it("does not touch bookmarks outside the root folder, but still calls chrome.history.deleteUrl", async () => {
-      // ルート配下に同じ URL の履歴を入れる
+    it("does not touch bookmarks outside the root folder", async () => {
       const item: HistoryItem = {
         id: "1",
         url: "https://shared.com",
@@ -1227,7 +1203,7 @@ describe("bookmarkHistoryStore", () => {
         parentId: "user-folder",
       });
 
-      await bookmarkHistoryStore.delete(item);
+      await bookmarkHistoryStore.deleteByUrl(item.url);
 
       const remaining = mockBookmarkUtils.getAllMockBookmarks();
       // 外部のブックマークは残っている
@@ -1238,36 +1214,13 @@ describe("bookmarkHistoryStore", () => {
           (b) => b.url === item.url && b.id !== outsideBookmark.id,
         ),
       ).toBeUndefined();
-
-      // chrome.history は無条件に呼ばれる (削除は URL 単位)
-      expect(mockChromeHistory.deleteUrl).toHaveBeenCalledWith({
-        url: item.url,
-      });
-    });
-
-    it("throws when storage is not initialized", async () => {
-      resetStorageForTesting();
-
-      const item: HistoryItem = {
-        id: "1",
-        url: "https://example.com",
-        title: "Example",
-        visitCount: 1,
-        lastVisitTime: Date.now(),
-        domain: "example.com",
-      };
-
-      await expect(bookmarkHistoryStore.delete(item)).rejects.toThrow(
-        "Storage not initialized",
-      );
-      expect(mockChromeHistory.deleteUrl).not.toHaveBeenCalled();
     });
   });
 
   describe("legacy bookmark recovery (no metadata)", () => {
     beforeEach(async () => {
-      resetStorageForTesting();
-      await bookmarkHistoryStore.initialize();
+      // ルートフォルダを作らせる
+      await bookmarkHistoryStore.getAll();
     });
 
     it("reconstructs lastVisitTime from YYYY/MM/DD/HH folder path when metadata is absent", async () => {
@@ -1309,4 +1262,13 @@ describe("bookmarkHistoryStore", () => {
       );
     });
   });
+});
+
+describeHistoryStoreContract("bookmark", {
+  createStore: () => {
+    setupChromeBookmarksMock();
+    resetChromeBookmarksMock();
+    resetStorageForTesting();
+    return bookmarkHistoryStore;
+  },
 });

@@ -6,7 +6,7 @@ import {
   getLatestHistoryByUrl,
   onHistoryVisited,
 } from "../common/chrome/chrome-history";
-import { bookmarkHistoryStore } from "../common/history/store";
+import { bookmarkHistoryStore } from "../common/history/store/bookmark";
 
 /**
  * WordIndex サービスはモジュール読み込み時 (= SW wake 時) に組み立てる。
@@ -20,7 +20,6 @@ import { bookmarkHistoryStore } from "../common/history/store";
  */
 const wordIndexService = createWordIndexService({
   getSourceTexts: async () => {
-    await bookmarkHistoryStore.initialize();
     const items = await bookmarkHistoryStore.getAll();
     return items.map((it) => it.title);
   },
@@ -32,8 +31,6 @@ chrome.runtime.onMessage.addListener(
 );
 
 async function initialize() {
-  await bookmarkHistoryStore.initialize();
-
   const currentHistory = await getAllBrowserHistory();
   console.log("current history:", currentHistory.length);
 

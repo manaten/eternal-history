@@ -16,37 +16,32 @@ import {
   searchBookmarks,
   searchBookmarksByUrl,
   updateBookmarkTitle,
-} from "../../chrome/bookmark";
-import { deleteUrlFromBrowserHistory } from "../../chrome/chrome-history";
-import { dateToFolderNames, getDateArray } from "../../util/date";
-import { HistoryItem, HistoryStore } from "../domain/types";
+} from "../../../chrome/bookmark";
+import { dateToFolderNames, getDateArray } from "../../../util/date";
+import { HistoryItem, HistoryStore } from "../../domain/types";
 
 export const ROOT_FOLDER_NAME = "Eternal History";
 
+// ルートフォルダ ID の解決 (無ければ作成) を、並走する呼出で 1 回にまとめるためのメモ化。
+// 失敗した場合は次回の呼出で再試行できるよう破棄する。
 // eslint-disable-next-line functional/no-let
-let rootFolderId: string | null = null;
-// 並走する複数の initialize 呼出を 1 つの promise に集約するためのメモ化。
-// eslint-disable-next-line functional/no-let
-let initializePromise: Promise<void> | null = null;
+let rootFolderIdPromise: Promise<string> | null = null;
 
 // Test helper function to reset storage state
 export function resetStorageForTesting() {
-  rootFolderId = null;
-  initializePromise = null;
+  rootFolderIdPromise = null;
   resetBookmarkCacheForTesting();
 }
 
-/**
- * 冪等な初期化。複数箇所から並列で呼ばれても `chrome.bookmarks` への問い合わせは
- * 1 回しか走らない (in-flight promise を共有する)。
- */
-function initialize(): Promise<void> {
-  if (!initializePromise) {
-    initializePromise = (async () => {
-      rootFolderId = await getOrCreateFolder(undefined, ROOT_FOLDER_NAME);
-    })();
+/** 遅延初期化: "Eternal History" ルートフォルダの ID を返す (無ければ作る)。 */
+function ensureRootFolderId(): Promise<string> {
+  if (!rootFolderIdPromise) {
+    rootFolderIdPromise = getOrCreateFolder(undefined, ROOT_FOLDER_NAME);
+    rootFolderIdPromise.catch(() => {
+      rootFolderIdPromise = null;
+    });
   }
-  return initializePromise;
+  return rootFolderIdPromise;
 }
 
 async function convertBookmarkToHistoryItem(
@@ -71,11 +66,10 @@ async function convertBookmarkToHistoryItem(
  * 同じ時間フォルダ内に同一 URL のブックマークがあれば、タイトル (メタデータ含む) が
  * 異なるときのみ update する。
  */
-async function insertOne(history: HistoryItem): Promise<void> {
-  if (!rootFolderId) {
-    throw new Error("Storage not initialized");
-  }
-
+async function insertOne(
+  rootFolderId: string,
+  history: HistoryItem,
+): Promise<void> {
   const { year, month, day, hour } = dateToFolderNames(
     new Date(history.lastVisitTime),
   );
@@ -104,13 +98,12 @@ async function insertOne(history: HistoryItem): Promise<void> {
 
 /** {@link HistoryStore.insert} の実装 */
 async function insert(items: HistoryItem[]): Promise<void> {
-  if (!rootFolderId) {
-    throw new Error("Storage not initialized");
-  }
+  if (items.length === 0) return;
+  const rootFolderId = await ensureRootFolderId();
 
   for (const item of items) {
     console.log("Adding item:", item);
-    await insertOne(item);
+    await insertOne(rootFolderId, item);
   }
   console.log("Inserted histories:", items.length);
 }
@@ -121,18 +114,11 @@ async function insert(items: HistoryItem[]): Promise<void> {
  * ルートフォルダ (Eternal History) 配下のものだけに絞り込む。
  */
 async function searchCandidates(term: string): Promise<HistoryItem[]> {
-  if (!rootFolderId) {
-    return [];
-  }
-
+  const rootFolderId = await ensureRootFolderId();
   const bookmarks = await searchBookmarks(term);
   return (
     await pMap(bookmarks, async (bookmark) => {
-      if (
-        bookmark.url &&
-        rootFolderId &&
-        (await isUnderFolder(bookmark, rootFolderId))
-      ) {
+      if (bookmark.url && (await isUnderFolder(bookmark, rootFolderId))) {
         return await convertBookmarkToHistoryItem(bookmark);
       }
       return null;
@@ -141,37 +127,19 @@ async function searchCandidates(term: string): Promise<HistoryItem[]> {
 }
 
 /**
- * {@link HistoryStore.delete} の実装。
- * Eternal History ルート配下の対応ブックマークを削除した上で、
- * `chrome.history.deleteUrl` も呼んで Chrome 標準履歴からも消す
- * (UI 上の「完全に忘れる」意図を満たすため)。
+ * {@link HistoryStore.deleteByUrl} の実装。
+ * Eternal History ルート配下にある、URL が完全一致するブックマークをすべて削除する。
  * ルート外にあるユーザー自前のブックマークには触らない。
  */
-async function deleteHistory(item: HistoryItem): Promise<void> {
-  if (!rootFolderId) {
-    throw new Error("Storage not initialized");
-  }
+async function deleteByUrl(url: string): Promise<void> {
+  const rootFolderId = await ensureRootFolderId();
+  const bookmarks = await searchBookmarksByUrl(url);
 
-  try {
-    const bookmarks = await searchBookmarksByUrl(item.url);
-
-    for (const bookmark of bookmarks) {
-      if (bookmark.url === item.url && rootFolderId) {
-        const isUnder = await isUnderFolder(bookmark, rootFolderId);
-        if (isUnder) {
-          await removeBookmark(bookmark.id);
-          console.log("Deleted bookmark item:", bookmark.id);
-        }
-      }
+  for (const bookmark of bookmarks) {
+    if (bookmark.url === url && (await isUnderFolder(bookmark, rootFolderId))) {
+      await removeBookmark(bookmark.id);
+      console.log("Deleted bookmark item:", bookmark.id);
     }
-
-    // Chrome 履歴本体からも削除し、UI 上の "完全に忘れる" 意図を満たす。
-    await deleteUrlFromBrowserHistory(item.url);
-
-    console.log("Deleted history item:", item.url);
-  } catch (error) {
-    console.error("Failed to delete history item:", error);
-    throw error;
   }
 }
 
@@ -181,9 +149,7 @@ async function deleteHistory(item: HistoryItem): Promise<void> {
  * `lastVisitTime` 降順で返す。フォルダが存在しない日は黙ってスキップする。
  */
 async function getRecent(days: number): Promise<HistoryItem[]> {
-  if (!rootFolderId) {
-    return [];
-  }
+  const rootFolderId = await ensureRootFolderId();
 
   const dayBookmarksArrays = await pMap(
     getDateArray(new Date(), -days),
@@ -191,7 +157,7 @@ async function getRecent(days: number): Promise<HistoryItem[]> {
       const { year, month, day } = dateToFolderNames(targetDate);
 
       try {
-        const yearFolderId = await getOrCreateFolder(rootFolderId!, year);
+        const yearFolderId = await getOrCreateFolder(rootFolderId, year);
         const monthFolderId = await getOrCreateFolder(yearFolderId, month);
         const dayFolderId = await getOrCreateFolder(monthFolderId, day);
 
@@ -212,13 +178,10 @@ async function getRecent(days: number): Promise<HistoryItem[]> {
 
 /**
  * Eternal History ルート配下の全履歴を返す。
- * インデックス再構築 (`background.ts` の word-index 初期化) や、デバッグ用の
- * 全件走査で使う。件数オーダー 10 万を想定しており、決して軽い処理ではない。
+ * WordIndex の再構築や、デバッグ用の全件走査で使う。件数オーダー 10 万を想定しており、決して軽い処理ではない。
  */
 async function getAll(): Promise<HistoryItem[]> {
-  if (!rootFolderId) {
-    throw new Error("Storage not initialized");
-  }
+  const rootFolderId = await ensureRootFolderId();
   const bookmarks = await getAllBookmarksInFolder(rootFolderId);
   return await pMap(bookmarks, convertBookmarkToHistoryItem);
 }
@@ -230,11 +193,11 @@ async function getAll(): Promise<HistoryItem[]> {
  * 永続化されます。メタデータはブックマークタイトル内に JSON で埋め込まれます。
  *
  * 検索の一次フィルタは chrome.bookmarks.search に委譲しています。
+ * 初期化 (ルートフォルダの解決・作成) は各メソッドの初回呼出時に遅延して行います。
  */
 export const bookmarkHistoryStore: HistoryStore = {
-  initialize,
   insert,
-  delete: deleteHistory,
+  deleteByUrl,
   getRecent,
   getAll,
   searchCandidates,

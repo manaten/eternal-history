@@ -1,4 +1,4 @@
-import { getBookmarkCached } from "../../chrome/bookmark";
+import { getBookmarkCached } from "../../../chrome/bookmark";
 
 /**
  * Bookmark を「Eternal History」ルートからのパスとして解釈し、

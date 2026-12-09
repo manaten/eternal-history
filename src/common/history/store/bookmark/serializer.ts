@@ -1,4 +1,4 @@
-import { HistoryItem } from "../domain/types";
+import { HistoryItem } from "../../domain/types";
 
 /**
  * Bookmark のタイトル内に埋め込むメタデータ。
